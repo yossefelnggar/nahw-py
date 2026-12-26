@@ -13,17 +13,21 @@ strings for the same input. Zero runtime dependencies.
 
 from __future__ import annotations
 
-from typing import Literal, TypedDict
+import math
+from datetime import datetime
+from typing import Literal, TypedDict, Union
 
 __all__ = [
     "PluralForms",
     "apply_digits",
     "count",
+    "format_date",
     "format_number",
     "numeral",
     "ordinal",
     "plural",
     "plural_category",
+    "relative_time",
     "to_arabic_digits",
 ]
 __version__ = "0.1.0"
@@ -383,3 +387,154 @@ def ordinal(n: float, *, gender: Gender = "m") -> str:
         out = "ال" + numeral(rounded, gender=gender)
 
     return f"سالب {out}" if negative else out
+
+
+# --- dates and relative time -------------------------------------------------
+
+DateInput = Union[datetime, int, float]
+
+_MONTHS = (
+    "يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو",
+    "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر",
+)
+
+# Sunday first, matching JavaScript's Date#getDay.
+_WEEKDAYS = ("الأحد", "الاثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت")
+
+_SECOND_MS = 1000
+_SECONDS_PER_MINUTE = 60
+_SECONDS_PER_HOUR = 3600
+_SECONDS_PER_DAY = 86400
+
+
+def _to_datetime(value: DateInput) -> datetime | None:
+    """Turn the input into a ``datetime``, or ``None`` when it is not valid."""
+    if isinstance(value, datetime):
+        return value
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        try:
+            return datetime.fromtimestamp(value / 1000)
+        except (OverflowError, OSError, ValueError):
+            return None
+    if isinstance(value, str):
+        try:
+            return datetime.fromisoformat(value)
+        except ValueError:
+            return None
+    return None
+
+
+def format_date(
+    value: DateInput,
+    *,
+    style: Literal["long", "withYear", "short"] = "long",
+    digits: Digits = "latin",
+) -> str:
+    """Format a date in Arabic: month and weekday names, never an ISO string."""
+    date = _to_datetime(value)
+    if date is None:
+        return ""
+
+    day = str(date.day)
+    month = _MONTHS[date.month - 1]
+    year = str(date.year)
+    weekday = _WEEKDAYS[(date.weekday() + 1) % 7]
+
+    if style == "short":
+        out = f"{day} {month}"
+    elif style == "withYear":
+        out = f"{weekday}، {day} {month} {year}"
+    else:
+        out = f"{weekday}، {day} {month}"
+
+    return apply_digits(out, digits)
+
+
+def _js_round(value: float) -> int:
+    """JavaScript's ``Math.round``: halves go up, not to even."""
+    return math.floor(value + 0.5)
+
+
+class _UnitForms(TypedDict):
+    one: str
+    two: str
+    few: str
+    many: str
+    other: str
+
+
+_UNIT_NAMES = {
+    "msa": {
+        "second": {"one": "ثانية", "two": "ثانيتين", "few": "ثوانٍ", "many": "ثانية", "other": "ثانية"},
+        "minute": {"one": "دقيقة", "two": "دقيقتين", "few": "دقائق", "many": "دقيقة", "other": "دقيقة"},
+        "hour": {"one": "ساعة", "two": "ساعتين", "few": "ساعات", "many": "ساعة", "other": "ساعة"},
+        "day": {"one": "يوم", "two": "يومين", "few": "أيام", "many": "يومًا", "other": "يوم"},
+        "month": {"one": "شهر", "two": "شهرين", "few": "أشهر", "many": "شهرًا", "other": "شهر"},
+        "year": {"one": "سنة", "two": "سنتين", "few": "سنوات", "many": "سنة", "other": "سنة"},
+    },
+    "egyptian": {
+        "second": {"one": "ثانية", "two": "ثانيتين", "few": "ثواني", "many": "ثانية", "other": "ثانية"},
+        "minute": {"one": "دقيقة", "two": "دقيقتين", "few": "دقايق", "many": "دقيقة", "other": "دقيقة"},
+        "hour": {"one": "ساعة", "two": "ساعتين", "few": "ساعات", "many": "ساعة", "other": "ساعة"},
+        "day": {"one": "يوم", "two": "يومين", "few": "أيام", "many": "يوم", "other": "يوم"},
+        "month": {"one": "شهر", "two": "شهرين", "few": "شهور", "many": "شهر", "other": "شهر"},
+        "year": {"one": "سنة", "two": "سنتين", "few": "سنين", "many": "سنة", "other": "سنة"},
+    },
+}
+
+
+def _unit_phrase(value: int, unit: _UnitForms, digits: Digits) -> str:
+    if value == 1:
+        return unit["one"]
+    if value == 2:
+        return unit["two"]
+    category = plural_category(value)
+    noun = unit["few"] if category == "few" else unit["many"] if category == "many" else unit["other"]
+    return f"{apply_digits(str(value), digits)} {noun}"
+
+
+def relative_time(
+    value: DateInput,
+    *,
+    now: DateInput | None = None,
+    register: Literal["msa", "egyptian"] = "msa",
+    digits: Digits = "latin",
+) -> str:
+    """Arabic relative time: «قبل 3 أيام», «بعد ساعتين»."""
+    target = _to_datetime(value)
+    if target is None:
+        return ""
+
+    reference = _to_datetime(now) if now is not None else datetime.now()
+    if reference is None:
+        return ""
+
+    units = _UNIT_NAMES.get(register, _UNIT_NAMES["msa"])
+
+    delta_ms = (target - reference).total_seconds() * 1000
+    past = delta_ms < 0
+    abs_ms = abs(delta_ms)
+
+    if abs_ms < _SECOND_MS:
+        return "الآن"
+
+    total_seconds = _js_round(abs_ms / _SECOND_MS)
+    days = total_seconds // _SECONDS_PER_DAY
+
+    if total_seconds < _SECONDS_PER_MINUTE:
+        body = _unit_phrase(total_seconds, units["second"], digits)
+    elif total_seconds < _SECONDS_PER_HOUR:
+        body = _unit_phrase(total_seconds // _SECONDS_PER_MINUTE, units["minute"], digits)
+    elif total_seconds < _SECONDS_PER_DAY:
+        body = _unit_phrase(total_seconds // _SECONDS_PER_HOUR, units["hour"], digits)
+    elif days < 30:
+        body = _unit_phrase(days, units["day"], digits)
+    elif days < 360:
+        body = _unit_phrase(max(1, _js_round(days / 30)), units["month"], digits)
+    else:
+        years = max(1, _js_round(days / 365))
+        if years >= 100:
+            return format_date(target, style="withYear", digits=digits)
+        body = _unit_phrase(years, units["year"], digits)
+
+    return f"{'قبل' if past else 'بعد'} {body}"

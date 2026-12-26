@@ -22,7 +22,8 @@ Arabic interfaces every day:
 | «0 تعليق» on an empty screen | «لا تعليقات» | `count` |
 | «ثلاثة طالبات» | «ثلاث طالبات» | `numeral` |
 | `21` shown as «الاحد والعشرون» | «الحادي والعشرون» | `ordinal` |
-| `2026-12-26` in the interface | «السبت، 26 ديسمبر 2026» | not yet ported |
+| «قبل 4 أيام» for a date 3 days and 3 hours away | «بعد 3 أيام» | `relative_time` |
+| `2026-12-26` in the interface | «السبت، 26 ديسمبر 2026» | `format_date` |
 
 ## Install
 
@@ -67,6 +68,13 @@ ordinal(1, gender="f")          # 'الأولى'
 ordinal(11)                     # 'الحادي عشر'
 ordinal(21)                     # 'الحادي والعشرون'
 
+from datetime import datetime
+relative_time(datetime(2026, 1, 4, 15), now=datetime(2026, 1, 1, 12))   # 'بعد 3 أيام'
+relative_time(datetime(2025, 12, 27, 12), now=datetime(2026, 1, 1, 12)) # 'قبل 5 أيام'
+relative_time(datetime(2026, 1, 1, 12, 7), now=datetime(2026, 1, 1, 12), register="egyptian")  # 'بعد 7 دقايق'
+format_date(datetime(2026, 12, 26))                                     # 'السبت، 26 ديسمبر'
+format_date(datetime(2026, 12, 26), style="withYear")                   # 'السبت، 26 ديسمبر 2026'
+
 plural_category(103)            # 'few'
 format_number(1234567.891)      # '1,234,567.891'
 format_number(1234, digits="arabic")   # '١٬٢٣٤'
@@ -86,6 +94,11 @@ format_number(1234, digits="arabic")   # '١٬٢٣٤'
 - **`format_number(value, ...)`** — grouping, Arabic-Indic digits, decimal
   separator, maximum fraction digits, rounded on the written digits so `1.005`
   with two places is `1.01` and not `1.00`.
+- **`relative_time(value, now=..., register=...)`** — «قبل 3 أيام», «بعد ساعتين»,
+  in Modern Standard Arabic or Egyptian colloquial. Days are floored, months and
+  years rounded, so a date 3 days and 3 hours away never reads «بعد 4 أيام».
+- **`format_date(value, style=...)`** — «السبت، 26 ديسمبر», «السبت، 26 ديسمبر 2026»
+  or «26 ديسمبر», never an ISO string.
 - **`to_arabic_digits` / `apply_digits`** — digit-set conversion.
 
 Case endings (إعراب) are not produced: the output is the uninflected dictionary
@@ -97,13 +110,12 @@ form, which is what interface copy uses.
 python -m pytest
 ```
 
-826 tests. `tests/test_parity.py` runs the JavaScript implementation's own
-answers over 133 counts, 273 numerals, 269 ordinals, 133 plural categories and
-11 formatted numbers; `tests/test_api.py` covers the Python API itself.
+894 tests. `tests/test_parity.py` runs the JavaScript implementation's own
+answers over 133 counts, 273 numerals, 269 ordinals, 133 plural categories,
+11 formatted numbers, 62 relative times and 6 dates; `tests/test_api.py` covers
+the Python API itself.
 
-## Not ported yet
-
-`relativeTime` and `formatDate` from the JavaScript package. They are next.
+The whole public surface of the JavaScript package is ported.
 
 ## License
 
