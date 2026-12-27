@@ -10,7 +10,9 @@ permissions:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    # ubuntu-22.04 rather than ubuntu-latest: the latest image no longer ships
+    # a Python 3.9 toolchain, and 3.9 is still within requires-python.
+    runs-on: ubuntu-22.04
     strategy:
       fail-fast: false
       matrix:
